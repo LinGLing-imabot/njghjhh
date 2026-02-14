@@ -607,35 +607,79 @@ hr {
     </footer>
 
     <script>
-        // Initialize Scramjet
+        // Proxy loading state
+        let scramjetReady = false;
+        let uvReady = false;
         let scramjet;
-        if (typeof ScramjetController !== 'undefined') {
-            scramjet = new ScramjetController({
-                prefix: '/scramjet/',
-                codec: ScramjetCodec.XOR,
-            });
-            
-            // Register service worker
-            if ('serviceWorker' in navigator) {
-                navigator.serviceWorker.register('/scramjet.sw.js', {
-                    scope: '/scramjet/',
-                }).catch(err => console.log('Scramjet SW registration failed:', err));
+
+        // Initialize Scramjet
+        function initScramjet() {
+            try {
+                if (typeof ScramjetController !== 'undefined') {
+                    scramjet = new ScramjetController({
+                        prefix: '/scramjet/',
+                        codec: typeof ScramjetCodec !== 'undefined' ? ScramjetCodec.xor : undefined,
+                    });
+                    
+                    scramjetReady = true;
+                    console.log('Scramjet initialized');
+                    
+                    // Register service worker
+                    if ('serviceWorker' in navigator) {
+                        navigator.serviceWorker.register('/scramjet.sw.js', {
+                            scope: '/scramjet/',
+                        }).then(() => {
+                            console.log('Scramjet SW registered');
+                        }).catch(err => console.log('Scramjet SW registration failed:', err));
+                    }
+                } else {
+                    console.log('ScramjetController not found');
+                }
+            } catch (error) {
+                console.error('Scramjet init error:', error);
             }
         }
 
         // Initialize Ultraviolet
-        if (typeof __uv$config !== 'undefined') {
-            __uv$config.prefix = '/uv/service/';
-            __uv$config.bare = 'https://uv.holy.how/bare/';
-            __uv$config.encodeUrl = Ultraviolet.codec.xor.encode;
-            __uv$config.decodeUrl = Ultraviolet.codec.xor.decode;
-            
-            if ('serviceWorker' in navigator) {
-                navigator.serviceWorker.register('/uv.sw.js', {
-                    scope: '/uv/service/',
-                }).catch(err => console.log('UV SW registration failed:', err));
+        function initUV() {
+            try {
+                if (typeof Ultraviolet !== 'undefined') {
+                    window.__uv$config = {
+                        prefix: '/uv/service/',
+                        bare: 'https://uv.holy.how/bare/',
+                        encodeUrl: Ultraviolet.codec.xor.encode,
+                        decodeUrl: Ultraviolet.codec.xor.decode,
+                        handler: '/uv/uv.handler.js',
+                        bundle: '/uv/uv.bundle.js',
+                        config: '/uv/uv.config.js',
+                        sw: '/uv/uv.sw.js',
+                    };
+                    
+                    uvReady = true;
+                    console.log('UV initialized');
+                    
+                    if ('serviceWorker' in navigator) {
+                        navigator.serviceWorker.register('/uv.sw.js', {
+                            scope: '/uv/service/',
+                        }).then(() => {
+                            console.log('UV SW registered');
+                        }).catch(err => console.log('UV SW registration failed:', err));
+                    }
+                } else {
+                    console.log('Ultraviolet not found');
+                }
+            } catch (error) {
+                console.error('UV init error:', error);
             }
         }
+
+        // Wait for scripts to load
+        window.addEventListener('load', () => {
+            setTimeout(() => {
+                initScramjet();
+                initUV();
+            }, 500);
+        });
 
         // Time and battery updates
         function updateTime() {
@@ -697,22 +741,34 @@ hr {
             try {
                 let proxyUrl;
                 
-                if (currentProxy === 'scramjet' && typeof scramjet !== 'undefined') {
-                    // Use Scramjet
-                    proxyUrl = scramjet.encodeUrl(url);
-                } else if (currentProxy === 'uv' && typeof __uv$config !== 'undefined') {
-                    // Use Ultraviolet
-                    proxyUrl = __uv$config.prefix + __uv$config.encodeUrl(url);
-                } else {
-                    // Fallback: open directly (won't be proxied but won't error)
-                    alert('Proxy not loaded. Opening directly...');
-                    proxyUrl = url;
+                if (currentProxy === 'scramjet') {
+                    if (scramjetReady && scramjet) {
+                        // Use Scramjet
+                        proxyUrl = scramjet.encodeUrl(url);
+                        console.log('Using Scramjet:', proxyUrl);
+                    } else {
+                        alert('Scramjet is loading... Please wait a moment and try again, or switch to UV in settings.');
+                        return;
+                    }
+                } else if (currentProxy === 'uv') {
+                    if (uvReady && typeof __uv$config !== 'undefined') {
+                        // Use Ultraviolet
+                        proxyUrl = __uv$config.prefix + __uv$config.encodeUrl(url);
+                        console.log('Using UV:', proxyUrl);
+                    } else {
+                        alert('UV is loading... Please wait a moment and try again, or switch to Scramjet in settings.');
+                        return;
+                    }
                 }
                 
-                window.open(proxyUrl, '_blank');
+                if (proxyUrl) {
+                    window.open(proxyUrl, '_blank');
+                } else {
+                    alert('Proxy not ready. Please refresh the page or check console for errors.');
+                }
             } catch (error) {
                 console.error('Proxy error:', error);
-                alert('Proxy error. Try switching proxy in settings.');
+                alert('Proxy error: ' + error.message + '. Check console for details.');
             }
         }
 
@@ -1137,11 +1193,20 @@ hr {
         }
 
         document.getElementById('settings').addEventListener('click', () => {
+            const scramjetStatus = scramjetReady ? '✓' : '✗';
+            const uvStatus = uvReady ? '✓' : '✗';
+            
             document.getElementById('popupTitle').textContent = "SETTINGS";
             document.getElementById('popupBody').innerHTML = `
                 <button id="settings-button" onclick="tabCloak()">STEALTH MODE</button>
                 <button id="settings-button" onclick="switchProxy()">SWITCH PROXY</button>
-                <p style="font-size: 8px; color: var(--text-muted); margin-top: 10px;">Current: <span id="currentProxy" style="color: var(--green);">${currentProxy.toUpperCase()}</span></p>
+                <p style="font-size: 8px; color: var(--text-muted); margin-top: 10px;">
+                    Current: <span id="currentProxy" style="color: var(--green);">${currentProxy.toUpperCase()}</span>
+                </p>
+                <p style="font-size: 8px; color: var(--text-muted); margin-top: 10px;">
+                    Scramjet: <span style="color: ${scramjetReady ? 'var(--green)' : '#ff4444'};">${scramjetStatus}</span> | 
+                    UV: <span style="color: ${uvReady ? 'var(--green)' : '#ff4444'};">${uvStatus}</span>
+                </p>
             `;
             document.getElementById('popupOverlay').style.display = "flex";
         });
